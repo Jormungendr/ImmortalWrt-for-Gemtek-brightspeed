@@ -37,36 +37,77 @@ gemtek,w1700k-ubi)
 	uci set wireless.radio0.channel='auto'
 	uci set wireless.radio0.htmode='HE20'
 	uci set wireless.radio0.txpower='28'
-	uci set wireless.radio0.disabled='0'
 	uci set wireless.radio0.he_mu_beamformer='0'
 	uci set wireless.radio0.he_su_beamformer='1'
 
-	uci set wireless.radio1.channel='36'
-	uci set wireless.radio1.htmode='EHT160'
-	uci set wireless.radio1.txpower='30'
-	uci set wireless.radio1.disabled='0'
-	uci set wireless.radio1.he_su_beamformer='1'
-	uci set wireless.radio1.he_mu_beamformer='1'
-	uci set wireless.radio1.eht_su_beamformer='1'
-	uci set wireless.radio1.eht_mu_beamformer='1'
-	uci set wireless.radio1.he_bss_color='2'
-	uci set wireless.radio1.radar_background='1'
-
-	uci set wireless.radio2.channel='37'
-	uci set wireless.radio2.htmode='EHT320'
-	uci set wireless.radio2.txpower='30'
-	uci set wireless.radio2.disabled='0'
-	uci set wireless.radio2.eht_su_beamformer='1'
-	uci set wireless.radio2.eht_mu_beamformer='1'
-	uci set wireless.radio2.he_su_beamformer='1'
-	uci set wireless.radio2.he_mu_beamformer='1'
-	uci set wireless.radio2.he_bss_color='1'
-	uci set wireless.radio2.he_twt_responder='1'
 	if [ "$board" = 'gemtek,xr1710g' ] || [ "$board" = 'gemtek,xr1710g-ubi' ]; then
+		uci set wireless.radio0.disabled='1'
+		if uci -q get wireless.default_radio0 >/dev/null 2>&1; then
+			uci set wireless.default_radio0.disabled='1'
+		fi
+		disable_radio0_ifaces() {
+			local cfg="$1"
+			local dev
+			config_get dev "$cfg" device
+			[ "$dev" = 'radio0' ] && uci set "wireless.$cfg.disabled=1"
+		}
+		config_load wireless
+		config_foreach disable_radio0_ifaces wifi-iface
+
+		uci set wireless.radio1.channel='149'
+		uci set wireless.radio1.htmode='EHT160'
+		uci set wireless.radio1.txpower='30'
+		uci set wireless.radio1.disabled='0'
+		uci set wireless.radio1.he_su_beamformer='1'
+		uci set wireless.radio1.he_mu_beamformer='0'
+		uci set wireless.radio1.eht_su_beamformer='1'
+		uci set wireless.radio1.eht_mu_beamformer='0'
+		uci set wireless.radio1.he_bss_color='2'
+		uci set wireless.radio1.radar_background='1'
+		if [ -z "$(uci -q get wireless.radio1.tx_burst)" ] &&
+		   [ -z "$(uci -q get wireless.radio1.tx_queue_data2_burst)" ]; then
+			uci set wireless.radio1.tx_queue_data2_burst='4.0'
+		fi
+
+		uci set wireless.radio2.channel='69'
+		uci set wireless.radio2.htmode='EHT320'
+		uci set wireless.radio2.txpower='30'
+		uci set wireless.radio2.disabled='0'
+		uci set wireless.radio2.he_6ghz_reg_pwr_type='1'
+		uci set wireless.radio2.eht_su_beamformer='1'
+		uci set wireless.radio2.eht_mu_beamformer='0'
+		uci set wireless.radio2.he_su_beamformer='1'
+		uci set wireless.radio2.he_mu_beamformer='0'
+		uci set wireless.radio2.he_bss_color='1'
+		uci set wireless.radio2.he_twt_responder='1'
 		if [ -z "$(uci -q get wireless.radio2.tx_burst)" ] &&
 		   [ -z "$(uci -q get wireless.radio2.tx_queue_data2_burst)" ]; then
 			uci set wireless.radio2.tx_queue_data2_burst='6.0'
 		fi
+	else
+		uci set wireless.radio0.disabled='0'
+
+		uci set wireless.radio1.channel='36'
+		uci set wireless.radio1.htmode='EHT160'
+		uci set wireless.radio1.txpower='30'
+		uci set wireless.radio1.disabled='0'
+		uci set wireless.radio1.he_su_beamformer='1'
+		uci set wireless.radio1.he_mu_beamformer='1'
+		uci set wireless.radio1.eht_su_beamformer='1'
+		uci set wireless.radio1.eht_mu_beamformer='1'
+		uci set wireless.radio1.he_bss_color='2'
+		uci set wireless.radio1.radar_background='1'
+
+		uci set wireless.radio2.channel='37'
+		uci set wireless.radio2.htmode='EHT320'
+		uci set wireless.radio2.txpower='30'
+		uci set wireless.radio2.disabled='0'
+		uci set wireless.radio2.eht_su_beamformer='1'
+		uci set wireless.radio2.eht_mu_beamformer='1'
+		uci set wireless.radio2.he_su_beamformer='1'
+		uci set wireless.radio2.he_mu_beamformer='1'
+		uci set wireless.radio2.he_bss_color='1'
+		uci set wireless.radio2.he_twt_responder='1'
 	fi
 
 	uci commit wireless

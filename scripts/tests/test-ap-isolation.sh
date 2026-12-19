@@ -81,8 +81,9 @@ EOF
 			[ "$(uci export wireless)" = "$wireless_before" ] ;;
 		gemtek,xr1710g:*|gemtek,xr1710g-ubi:*)
 			[ "$(uci get wireless.radio0.channel)" = auto ]
-			[ "$(uci get wireless.radio1.channel)" = 36 ]
-			[ "$(uci get wireless.radio2.channel)" = 37 ] ;;
+			[ "$(uci get wireless.radio0.disabled)" = 1 ]
+			[ "$(uci get wireless.radio1.channel)" = 149 ]
+			[ "$(uci get wireless.radio2.channel)" = 69 ] ;;
 		*) [ "$(uci export wireless)" = "$wireless_before" ] ;;
 		esac
 		if [ "$board" != 'gemtek,xr1710g' ]; then

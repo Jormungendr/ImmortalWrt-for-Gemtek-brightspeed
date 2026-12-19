@@ -5,6 +5,7 @@ Usage: python3 scripts/tests/test-mt7996-npu-tx-map.py /path/to/pristine/mt76
 Requires patch and a host C compiler. This is not a kernel or hardware test.
 """
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -100,6 +101,11 @@ static bool mtk_wed_device_active(struct mtk_wed_device *w)
 static bool mtk_wed_is_amsdu_supported(struct mtk_wed_device *w)
 { (void)w; return false; }
 #define ieee80211_hw_check(hw, flag) ((void)(hw), false)
+#define unlikely(x) (x)
+#define READ_ONCE(x) (x)
+#define lockdep_assert_in_rcu_read_lock() do {} while (0)
+static unsigned int mt7996_wtbl_sta_limit(struct mt7996_dev *dev)
+{ (void)dev; return MT7996_WTBL_STA; }
 '''
 
 CASES = r'''
@@ -210,6 +216,45 @@ def function(source, name):
     return source[start:end]
 
 
+def verify_xr1710g_tuning(source_dir):
+    mt76_mk = (ROOT / 'package/kernel/mt76/Makefile').read_text()
+    assert 'MODPARAMS.mt7996e:=npu_single_hif=1' in mt76_mk, \
+        'mt76/Makefile missing npu_single_hif=1 for XR1710G'
+    assert 'npu_single_hif=0' not in mt76_mk, \
+        'mt76/Makefile still sets npu_single_hif=0'
+
+    regdb_patch = (ROOT / 'package/firmware/wireless-regdb/patches/510-us-all-30dbm.patch').read_text()
+    assert re.search(r'^\+\s*\(5925 - 7125 @ 320\), \(30\)\s*$', regdb_patch, re.M), \
+        'regdb patch missing 6 GHz (30) rule without NO-OUTDOOR'
+    assert not re.search(r'^\+\s*\(5925 - 7125 @ 320\).*NO-OUTDOOR', regdb_patch, re.M), \
+        'regdb patch still marks 6 GHz rule NO-OUTDOOR'
+
+    init_c = (source_dir / 'mt7996/init.c').read_text()
+    main_c = (source_dir / 'mt7996/main.c').read_text()
+    mcu_c = (source_dir / 'mt7996/mcu.c').read_text()
+    hdr_h = (source_dir / 'mt7996/mt7996.h').read_text()
+
+    assert 'dev->max_ppdu_us[MT_BAND2] = 2000;' in init_c, \
+        'mt7996/init.c missing XR1710G 6 GHz max_ppdu_us = 2000'
+    assert 'dev->max_ppdu_us[MT_BAND2] = 650;' not in init_c, \
+        'mt7996/init.c still sets max_ppdu_us[MT_BAND2] = 650'
+
+    assert re.search(r'^\s*extern\s+bool\s+sku_backoff_enable\s*;', hdr_h, re.M), \
+        'mt7996.h missing extern bool sku_backoff_enable'
+    assert re.search(r'^\s*bool\s+sku_backoff_enable\s*=\s*(false|0)\s*;', mcu_c, re.M), \
+        'mt7996/mcu.c sku_backoff_enable must default to false'
+    assert re.search(r'module_param\s*\(\s*sku_backoff_enable\s*,\s*bool\s*,\s*0644\s*\)', mcu_c), \
+        'mt7996/mcu.c missing writable module_param(sku_backoff_enable, bool, 0644)'
+    assert 'sku_backoff_enable' in init_c and 'DIV_ROUND_UP' in init_c, \
+        'mt7996/init.c missing sku_backoff_enable unit conversion guard'
+    assert 'sku_backoff_enable' in main_c, \
+        'mt7996/main.c missing sku_backoff_enable backoff control guard'
+    assert 'TX_POWER_LIMIT_TABLE_PATH' in mcu_c and 'sku_backoff_enable' in mcu_c, \
+        'mt7996/mcu.c missing sku_backoff_enable TX power SKU guard'
+    print('XR1710G tuning: npu_single_hif=1, max_ppdu_us=2000, sku_backoff_enable=0, regdb 6G passed',
+          flush=True)
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
@@ -238,6 +283,7 @@ def main():
             if result.returncode:
                 raise SystemExit(f'{patch.name}:\n{result.stdout}{result.stderr}')
         print(f'mt76: all {len(patches)} patches applied without fuzz', flush=True)
+        verify_xr1710g_tuning(source_dir)
         source = (source_dir / 'mt7996/main.c').read_text()
         controls = source[source.index('static unsigned int npu_tx_band_map'):
                           source.index('int mt7996_run(')]

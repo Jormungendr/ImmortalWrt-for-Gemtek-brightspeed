@@ -9,17 +9,26 @@ state only after all required firmware table uploads succeed.
 Adapted from YYH2913/mt76 commit 0b717c591b6138163bbdbec0a47296a6d709a45e.
 
 diff --git a/mt7996/init.c b/mt7996/init.c
+index 5664694..97695aa 100644
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -501,6 +501,7 @@
+@@ -501,16 +501,20 @@ static void __mt7996_init_txpower(struct mt7996_phy *phy,
  		struct ieee80211_channel *chan = &sband->channels[i];
  		int target_power = mt7996_eeprom_get_target_power(dev, chan);
  
 +		phy->sku_path_en &= mt7996_has_power_path_limits(phy->mt76, chan);
  		target_power += pwr_delta;
- 		target_power = mt76_get_rate_power_limits(phy->mt76, chan,
- 							  &limits,
-@@ -511,6 +512,7 @@
+-		target_power = mt76_get_rate_power_limits(phy->mt76, chan,
+-							  &limits,
+-							  target_power);
++		if (sku_backoff_enable)
++			target_power = mt76_get_rate_power_limits(phy->mt76,
++								  chan,
++								  &limits,
++								  target_power);
+ 		target_power += path_delta;
+ 		target_power = DIV_ROUND_UP(target_power, 2);
+ 		chan->max_power = min_t(int, chan->max_reg_power,
  					target_power);
  		chan->orig_mpwr = target_power;
  	}
@@ -27,7 +36,7 @@ diff --git a/mt7996/init.c b/mt7996/init.c
  }
  
  void mt7996_init_txpower(struct mt7996_phy *phy)
-@@ -518,6 +520,8 @@
+@@ -518,6 +522,8 @@ void mt7996_init_txpower(struct mt7996_phy *phy)
  	if (!phy)
  		return;
  
@@ -37,22 +46,23 @@ diff --git a/mt7996/init.c b/mt7996/init.c
  		__mt7996_init_txpower(phy, &phy->mt76->sband_2g.sband);
  	if (phy->mt76->cap.has_5ghz)
 diff --git a/mt7996/main.c b/mt7996/main.c
+index 65eb83f..35363a2 100644
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -81,6 +81,12 @@
+@@ -81,6 +81,12 @@ int mt7996_run(struct mt7996_phy *phy)
  	if (ret)
  		goto disable_radio;
  
 +	ret = mt7996_mcu_set_tx_power_ctrl(phy,
 +					   UNI_TXPOWER_BACKOFF_POWER_LIMIT_CTRL,
-+					   phy->sku_path_en);
++					   sku_backoff_enable && phy->sku_path_en);
 +	if (ret)
 +		goto disable_radio;
 +
  	set_bit(MT76_STATE_RUNNING, &phy->mt76->state);
  	mt7996_mac_set_coverage_class(phy);
  
-@@ -1246,6 +1252,31 @@
+@@ -1246,6 +1252,31 @@ static int mt7996_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
  
  static int mt7996_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
  {
@@ -85,6 +95,7 @@ diff --git a/mt7996/main.c b/mt7996/main.c
  }
  
 diff --git a/mt7996/mcu.c b/mt7996/mcu.c
+index fe1846c..4c6eff6 100644
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
 @@ -5,6 +5,7 @@
@@ -95,10 +106,14 @@ diff --git a/mt7996/mcu.c b/mt7996/mcu.c
  #include "mt7996.h"
  #include "mcu.h"
  #include "mac.h"
-@@ -108,6 +109,248 @@
+@@ -108,6 +109,252 @@ static bool sr_scene_detect = true;
  module_param(sr_scene_detect, bool, 0644);
  MODULE_PARM_DESC(sr_scene_detect, "Enable firmware scene detection algorithm");
  
++bool sku_backoff_enable = false;
++module_param(sku_backoff_enable, bool, 0644);
++MODULE_PARM_DESC(sku_backoff_enable, "Enable TX power SKU backoff limits");
++
 +#define MT7996_SKU_PATH_CCK_LEN		5
 +#define MT7996_SKU_PATH_OFDM_LEN	5
 +#define MT7996_SKU_PATH_OFDM_BF_LEN	4
@@ -344,7 +359,7 @@ diff --git a/mt7996/mcu.c b/mt7996/mcu.c
  static u8
  mt7996_mcu_get_sta_nss(u16 mcs_map)
  {
-@@ -10885,6 +11128,7 @@
+@@ -10885,6 +11132,7 @@ int mt7996_mcu_set_tx_power_ctrl(struct mt7996_phy *phy, u8 power_ctrl_id, u8 da
  int mt7996_mcu_set_txpower_sku(struct mt7996_phy *phy)
  {
  #define TX_POWER_LIMIT_TABLE_RATE	0
@@ -352,7 +367,7 @@ diff --git a/mt7996/mcu.c b/mt7996/mcu.c
  	struct mt7996_dev *dev = phy->dev;
  	struct mt76_phy *mphy = phy->mt76;
  	struct tx_power_limit_table_ctrl {
-@@ -10902,58 +11146,112 @@
+@@ -10902,58 +11150,127 @@ int mt7996_mcu_set_txpower_sku(struct mt7996_phy *phy)
  		.power_limit_type = TX_POWER_LIMIT_TABLE_RATE,
  		.band_idx = phy->mt76->band_idx,
  	};
@@ -361,6 +376,7 @@ diff --git a/mt7996/mcu.c b/mt7996/mcu.c
 +	struct mt76_power_limits *la;
  	struct sk_buff *skb;
 -	int i, ret, tx_power;
++	bool backoff_en = sku_backoff_enable && phy->sku_path_en;
 +	int i, ret, target_power, tx_power;
  
  	phy->txpower_sku_pending = true;
@@ -372,6 +388,8 @@ diff --git a/mt7996/mcu.c b/mt7996/mcu.c
  	if (phy->txpower != INT_MIN)
 -		tx_power = min(tx_power, phy->txpower);
 -	tx_power = mt76_get_power_bound(mphy, tx_power);
+-	tx_power = mt76_get_rate_power_limits(mphy, mphy->chandef.chan,
+-					      &la, tx_power);
 +		target_power = min(target_power, phy->txpower);
 +	target_power = mt76_get_power_bound(mphy, target_power);
 +
@@ -379,11 +397,17 @@ diff --git a/mt7996/mcu.c b/mt7996/mcu.c
 +	if (!la)
 +		return -ENOMEM;
 +
- 	tx_power = mt76_get_rate_power_limits(mphy, mphy->chandef.chan,
--					      &la, tx_power);
-+					      la, target_power);
++	if (sku_backoff_enable) {
++		tx_power = mt76_get_rate_power_limits(mphy, mphy->chandef.chan,
++						      la, target_power);
++	} else {
++		s8 pwr = clamp_t(int, target_power, S8_MIN, S8_MAX);
 +
-+	if (phy->sku_path_en) {
++		memset(la, pwr, sizeof(*la));
++		tx_power = pwr;
++	}
++
++	if (backoff_en) {
 +		path = kzalloc(sizeof(*path), GFP_KERNEL);
 +		if (!path) {
 +			ret = -ENOMEM;
@@ -443,36 +467,43 @@ diff --git a/mt7996/mcu.c b/mt7996/mcu.c
  	if (ret)
 -		return ret;
 +		goto out;
-+	if (!phy->sku_path_en)
-+		goto success;
 +
-+	skb = mt76_mcu_msg_alloc(&dev->mt76, NULL,
-+				 sizeof(req) + MT7996_SKU_PATH_NUM);
-+	if (!skb) {
-+		ret = -ENOMEM;
-+		goto out;
++	if (backoff_en) {
++		skb = mt76_mcu_msg_alloc(&dev->mt76, NULL,
++					 sizeof(req) + MT7996_SKU_PATH_NUM);
++		if (!skb) {
++			ret = -ENOMEM;
++			goto out;
++		}
++
++		req.power_limit_type = TX_POWER_LIMIT_TABLE_PATH;
++		skb_put_data(skb, &req, sizeof(req));
++		skb_put_data(skb, &path->cck, MT7996_SKU_PATH_CCK_LEN);
++		skb_put_data(skb, &path->ofdm, MT7996_SKU_PATH_OFDM_LEN);
++		skb_put_data(skb, &path->ofdm_bf, MT7996_SKU_PATH_OFDM_BF_LEN);
++
++		for (i = 0; i < MT7996_SKU_PATH_RU_GROUPS; i++) {
++			bool bf = i % 2;
++			u8 idx = i / 2;
++			s8 *buf = bf ? path->ru_bf[idx] : path->ru[idx];
++
++			skb_put_data(skb, buf, MT7996_SKU_PATH_RU_LEN);
++		}
++
++		ret = mt76_mcu_skb_send_msg(&dev->mt76, skb,
++					    MCU_WM_UNI_CMD(TXPOWER), true);
++		if (ret)
++			goto out;
 +	}
 +
-+	req.power_limit_type = TX_POWER_LIMIT_TABLE_PATH;
-+	skb_put_data(skb, &req, sizeof(req));
-+	skb_put_data(skb, &path->cck, MT7996_SKU_PATH_CCK_LEN);
-+	skb_put_data(skb, &path->ofdm, MT7996_SKU_PATH_OFDM_LEN);
-+	skb_put_data(skb, &path->ofdm_bf, MT7996_SKU_PATH_OFDM_BF_LEN);
-+
-+	for (i = 0; i < MT7996_SKU_PATH_RU_GROUPS; i++) {
-+		bool bf = i % 2;
-+		u8 idx = i / 2;
-+		s8 *buf = bf ? path->ru_bf[idx] : path->ru[idx];
-+
-+		skb_put_data(skb, buf, MT7996_SKU_PATH_RU_LEN);
++	if (test_bit(MT76_STATE_RUNNING, &mphy->state)) {
++		ret = mt7996_mcu_set_tx_power_ctrl(phy,
++						   UNI_TXPOWER_BACKOFF_POWER_LIMIT_CTRL,
++						   backoff_en);
++		if (ret)
++			goto out;
 +	}
-+
-+	ret = mt76_mcu_skb_send_msg(&dev->mt76, skb,
-+				    MCU_WM_UNI_CMD(TXPOWER), true);
-+	if (ret)
-+		goto out;
  
-+success:
  	mphy->txpower_cur = tx_power;
  	phy->txpower_sku_pending = false;
  
@@ -486,9 +517,10 @@ diff --git a/mt7996/mcu.c b/mt7996/mcu.c
  
  int mt7996_mcu_cp_support(struct mt7996_dev *dev, u8 mode)
 diff --git a/mt7996/mt7996.h b/mt7996/mt7996.h
+index 1f5b55b..56157d2 100644
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -706,6 +706,7 @@
+@@ -706,6 +706,7 @@ struct mt7996_phy {
  	bool has_aux_rx;
  	bool counter_reset;
  	bool rdd_tx_paused;
@@ -496,10 +528,11 @@ diff --git a/mt7996/mt7996.h b/mt7996/mt7996.h
  	bool rdd_stopped;
  	bool radar_required;
  	bool offchan_bcn_stopped;
-@@ -1256,6 +1257,8 @@
+@@ -1256,6 +1257,9 @@ int mt7996_mcu_set_timing(struct mt7996_phy *phy, struct ieee80211_vif *vif,
  int mt7996_mcu_set_bssid_mapping_addr(struct mt76_dev *dev, u8 band_idx);
  int mt7996_mcu_get_chan_mib_info(struct mt7996_phy *phy, bool chan_switch);
  int mt7996_mcu_get_temperature(struct mt7996_phy *phy);
++extern bool sku_backoff_enable;
 +bool mt7996_has_power_path_limits(struct mt76_phy *mphy,
 +				  struct ieee80211_channel *chan);
  void mt7996_thermal_cache_reset(struct mt7996_dev *dev);

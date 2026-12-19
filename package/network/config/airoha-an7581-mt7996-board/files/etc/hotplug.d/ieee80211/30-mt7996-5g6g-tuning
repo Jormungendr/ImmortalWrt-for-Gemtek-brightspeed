@@ -1,0 +1,48 @@
+#!/bin/sh
+#
+# Copyright (C) 2026 ImmortalWrt
+#
+# Runtime 5 GHz / 6 GHz debugfs tuning for Gemtek XR1710G MT7996.
+
+[ "${ACTION}" = "add" ] || exit 0
+
+. /lib/functions.sh
+
+case "$(board_name)" in
+gemtek,xr1710g|gemtek,xr1710g-ubi)
+	;;
+*)
+	exit 0
+	;;
+esac
+
+debugfs_root="/sys/kernel/debug/ieee80211"
+[ -d "$debugfs_root" ] || exit 0
+
+phy="${DEVICENAME:-${DEVPATH##*/}}"
+if [ -n "$phy" ]; then
+	[ -d "${debugfs_root}/${phy}" ] || exit 0
+	phys="${debugfs_root}/${phy}"
+else
+	phys=""
+	for d in "${debugfs_root}"/phy*; do
+		[ -d "$d" ] && phys="${phys:+$phys }$d"
+	done
+fi
+
+for phy_dir in $phys; do
+	[ -w "${phy_dir}/mt76/implicit_txbf" ] && \
+		printf '1\n' > "${phy_dir}/mt76/implicit_txbf" 2>/dev/null || true
+
+	if [ -w "${phy_dir}/aql_txq_limit" ]; then
+		for limit in \
+			"0 5000 12000" \
+			"1 12000 24000" \
+			"2 12000 32000" \
+			"3 12000 32000"; do
+			printf '%s\n' "$limit" > "${phy_dir}/aql_txq_limit" 2>/dev/null || true
+		done
+	fi
+done
+
+exit 0

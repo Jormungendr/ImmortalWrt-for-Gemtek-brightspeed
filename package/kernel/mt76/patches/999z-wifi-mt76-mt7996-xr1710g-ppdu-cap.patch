@@ -210,7 +210,7 @@ reinitialization, and default XR1710G 6 GHz to 650 us.
  	dev->vow_atf_en = true;
 +	if (of_machine_is_compatible("gemtek,xr1710g") ||
 +	    of_machine_is_compatible("gemtek,xr1710g-ubi"))
-+		dev->max_ppdu_us[MT_BAND2] = 650;
++		dev->max_ppdu_us[MT_BAND2] = 2000;
  
  	ret = mt7996_init_hardware(dev);
  	if (ret)

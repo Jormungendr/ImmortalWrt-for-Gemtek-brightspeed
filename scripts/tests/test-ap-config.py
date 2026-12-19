@@ -53,7 +53,9 @@ with tempfile.TemporaryDirectory(prefix='ap-config-test-') as directory:
         assert b'udhcpd' in server.stderr, server.stderr
     for package in ['dnsmasq-full', 'odhcpd-ipv6only', 'firewall4',
                     'nftables-json', 'kmod-nft-bridge', 'kmod-nf-conntrack-bridge',
-                    'luci-theme-argon', 'luci-theme-naoki66']:
+                    'luci-theme-argon', 'luci-theme-naoki66',
+                    'naoki66-proxy-preserve', 'luci-app-naoki66-fancontrol',
+                    'luci-app-naoki66-ota']:
         config.write_text(valid + f'\nCONFIG_PACKAGE_{package}=y\n')
         bad = subprocess.run(['bash', str(ROOT / 'scripts/check-ap-profile.sh'),
                               '--config', str(config)], capture_output=True)

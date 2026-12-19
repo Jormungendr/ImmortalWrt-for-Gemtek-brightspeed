@@ -321,8 +321,8 @@ define KernelPackage/mt7921e
   AUTOLOAD:=$(call AutoProbe,mt7921e)
 endef
 
-ifeq ($(CONFIG_TARGET_airoha_an7581_DEVICE_gemtek_xr1710g),y)
-  MODPARAMS.mt7996e:=npu_single_hif=0
+ifneq ($(filter y,$(CONFIG_TARGET_airoha_an7581_DEVICE_gemtek_xr1710g) $(CONFIG_TARGET_airoha_an7581_DEVICE_gemtek_xr1710g-ubi) $(CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_gemtek_xr1710g) $(CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_gemtek_xr1710g-ubi)),)
+  MODPARAMS.mt7996e:=npu_single_hif=1
 endif
 
 define KernelPackage/mt7996e

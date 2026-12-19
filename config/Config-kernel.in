@@ -1655,6 +1655,14 @@ config KERNEL_PREEMPT_VOLUNTARY
 
 	  Select this if you are building a kernel for a desktop system.
 
+config KERNEL_PREEMPT_LAZY
+	bool "Scheduler controlled preemption model (Lazy)"
+	depends on (x86_64 || aarch64 || riscv64)
+	help
+	  This option provides a lazy preemption model that aims to combine
+	  high throughput with low scheduling latency by deferring preemption
+	  to scheduler ticks and explicit preemption points.
+
 config KERNEL_PREEMPT
 	bool "Preemptible Kernel (Low-Latency Desktop)"
 	help

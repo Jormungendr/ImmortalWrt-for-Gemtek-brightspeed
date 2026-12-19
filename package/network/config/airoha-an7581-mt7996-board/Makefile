@@ -27,6 +27,8 @@ endef
 define Package/airoha-an7581-mt7996-board/install
 	$(INSTALL_DIR) $(1)/etc/board.d
 	$(INSTALL_BIN) ./files/etc/board.d/03_wifi_defaults $(1)/etc/board.d/03_wifi_defaults
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/ieee80211
+	$(INSTALL_BIN) ./files/etc/hotplug.d/ieee80211/30-mt7996-5g6g-tuning $(1)/etc/hotplug.d/ieee80211/30-mt7996-5g6g-tuning
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/net
 	$(INSTALL_BIN) ./files/etc/hotplug.d/net/99-ppe-reload $(1)/etc/hotplug.d/net/99-ppe-reload
 	$(INSTALL_DIR) $(1)/etc/uci-defaults

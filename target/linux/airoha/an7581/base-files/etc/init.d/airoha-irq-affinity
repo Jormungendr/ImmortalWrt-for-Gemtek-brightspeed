@@ -1,0 +1,209 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+
+START=99
+USE_PROCD=1
+
+if ! command -v board_name >/dev/null 2>&1; then
+	[ -r "${IPKG_INSTROOT}/lib/functions.sh" ] && . "${IPKG_INSTROOT}/lib/functions.sh"
+fi
+
+if ! command -v board_name >/dev/null 2>&1; then
+	board_name() {
+		[ -e /tmp/sysinfo/board_name ] && cat /tmp/sysinfo/board_name || echo "generic"
+	}
+fi
+
+PROC_INTERRUPTS="${PROC_INTERRUPTS:-/proc/interrupts}"
+PROC_IRQ_DIR="${PROC_IRQ_DIR:-/proc/irq}"
+SYSFS_CPU_DIR="${SYSFS_CPU_DIR:-/sys/devices/system/cpu}"
+SYSFS_NET_DIR="${SYSFS_NET_DIR:-/sys/class/net}"
+PACKET_STEERING_SCRIPT="${PACKET_STEERING_SCRIPT:-/usr/libexec/platform/packet-steering.sh}"
+
+ONLINE_CPUS=""
+CPU_COUNT=0
+
+init_online_cpus() {
+	local cpu_path cpu_id
+
+	ONLINE_CPUS=""
+	CPU_COUNT=0
+
+	for cpu_path in "$SYSFS_CPU_DIR"/cpu[0-9]*; do
+		[ -d "$cpu_path" ] || continue
+		cpu_id="${cpu_path##*/cpu}"
+		case "$cpu_id" in
+			''|*[!0-9]*) continue ;;
+		esac
+		if [ -r "$cpu_path/online" ]; then
+			[ "$(cat "$cpu_path/online" 2>/dev/null)" = "0" ] && continue
+		fi
+		ONLINE_CPUS="${ONLINE_CPUS}${ONLINE_CPUS:+ }${cpu_id}"
+		CPU_COUNT=$((CPU_COUNT + 1))
+	done
+}
+
+cpu_is_online() {
+	local cpu_id="$1"
+
+	case " $ONLINE_CPUS " in
+		*" $cpu_id "*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+resolve_cpu() {
+	local target="$1"
+	local idx=0
+	local pick
+
+	[ "$CPU_COUNT" -gt 0 ] || return 1
+
+	if cpu_is_online "$target"; then
+		echo "$target"
+		return 0
+	fi
+
+	pick=$((target % CPU_COUNT))
+	for cpu_id in $ONLINE_CPUS; do
+		if [ "$idx" -eq "$pick" ]; then
+			echo "$cpu_id"
+			return 0
+		fi
+		idx=$((idx + 1))
+	done
+
+	return 1
+}
+
+cpu_mask() {
+	printf '%x' $((1 << $1))
+}
+
+set_irq_affinity() {
+	local irq="$1"
+	local target_cpu="$2"
+	local affinity_file="$PROC_IRQ_DIR/$irq/smp_affinity"
+	local cpu mask
+
+	[ -e "$affinity_file" ] || return 0
+	cpu="$(resolve_cpu "$target_cpu")" || return 0
+	mask="$(cpu_mask "$cpu")"
+	{ printf '%s\n' "$mask" > "$affinity_file"; } >/dev/null 2>&1 || true
+}
+
+set_rps_cpus() {
+	local netdev_glob="$1"
+	local target_cpu="$2"
+	local cpu mask q
+
+	cpu="$(resolve_cpu "$target_cpu")" || return 0
+	mask="$(cpu_mask "$cpu")"
+
+	for q in "$SYSFS_NET_DIR"/$netdev_glob/queues/rx-*/rps_cpus; do
+		[ -e "$q" ] || continue
+		{ printf '%s\n' "$mask" > "$q"; } >/dev/null 2>&1 || true
+	done
+}
+
+bind_irqs_for_board() {
+	local board="$1"
+	local line irq_num irq_desc
+
+	[ -r "$PROC_INTERRUPTS" ] || return 0
+
+	while IFS= read -r line; do
+		case "$line" in
+			*:*) ;;
+			*) continue ;;
+		esac
+
+		irq_num="${line%%:*}"
+		irq_num="${irq_num#"${irq_num%%[! 	]*}"}"
+		irq_num="${irq_num%"${irq_num##*[! 	]}"}"
+		case "$irq_num" in
+			''|*[!0-9]*) continue ;;
+		esac
+
+		irq_desc="${line#*:}"
+
+		case "$board" in
+			gemtek,xg2010g|gemtek,xg2010g-ubi|gemtek,xg2010g-2g|gemtek,xg2010g-2g-ubi)
+				case "$irq_desc" in
+					*qdma0*)
+						set_irq_affinity "$irq_num" 0
+						;;
+					*qdma1*|*airoha-xpon*)
+						set_irq_affinity "$irq_num" 1
+						;;
+				esac
+				;;
+			gemtek,xr1710g|gemtek,xr1710g-ubi)
+				case "$irq_desc" in
+					*airoha_eth*|*qdma0*|*qdma1*)
+						set_irq_affinity "$irq_num" 0
+						;;
+					*mt76-npu.1*|*BAND2*)
+						set_irq_affinity "$irq_num" 1
+						;;
+					*mt76-npu.0*|*BAND1*)
+						set_irq_affinity "$irq_num" 2
+						;;
+				esac
+				;;
+		esac
+	done < "$PROC_INTERRUPTS"
+}
+
+apply_affinity() {
+	local board ps_mode
+
+	board="$(board_name)"
+
+	case "$board" in
+		gemtek,xg2010g|gemtek,xg2010g-ubi|gemtek,xg2010g-2g|gemtek,xg2010g-2g-ubi)
+			init_online_cpus
+			[ "$CPU_COUNT" -gt 0 ] || return 0
+			bind_irqs_for_board "$board"
+			set_rps_cpus "lan[0-9]*" 2
+			set_rps_cpus "pon[0-9]*" 3
+			set_rps_cpus "wan*" 3
+			;;
+		gemtek,xr1710g|gemtek,xr1710g-ubi)
+			init_online_cpus
+			[ "$CPU_COUNT" -gt 0 ] || return 0
+			bind_irqs_for_board "$board"
+			if [ -x "$PACKET_STEERING_SCRIPT" ]; then
+				ps_mode=""
+				if command -v uci >/dev/null 2>&1; then
+					ps_mode="$(uci -q get 'network.@globals[0].packet_steering' 2>/dev/null || true)"
+				fi
+				if [ "$ps_mode" != "0" ]; then
+					"$PACKET_STEERING_SCRIPT" "$ps_mode"
+				fi
+			fi
+			;;
+		*)
+			return 0
+			;;
+	esac
+
+	return 0
+}
+
+start_service() {
+	apply_affinity
+}
+
+reload_service() {
+	apply_affinity
+}
+
+stop_service() {
+	return 0
+}
+
+service_triggers() {
+	procd_add_reload_trigger "network"
+	procd_add_raw_trigger "interface.*" 2000 /etc/init.d/airoha-irq-affinity reload
+}

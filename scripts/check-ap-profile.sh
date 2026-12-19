@@ -30,7 +30,7 @@ if grep -Fqx "CONFIG_BUSYBOX_${busybox_symbols}_UDHCPD=y" "$config"; then
 fi
 # Shared low-level netfilter modules can be pulled in by diagnostic packages.
 # Exclude routing services and bridge firewall modules, not all NF plumbing.
-forbidden='(dnsmasq[^ ]*|odhcpd[^ ]*|ppp[^ ]*|firewall|firewall4|nftables[^ ]*|iptables[^ ]*|ebtables[^ ]*|luci|luci-light|luci-app-(firewall|naoki66-netmode|naoki66-iptvserver|pbr|upnp|ddns|easytier|zerotier|honk|wechatpush)|luci-proto-ppp|kmod-(ppp[^ ]*|mppe|nft-bridge|nf-conntrack-bridge|slhc|nft-fullcone|nft-nat|nf-nathelper[^ ]*|wireguard|tun)|ruby[^ ]*|libruby|pbr|miniupnpd[^ ]*|ddns-scripts[^ ]*|smartdns[^ ]*|zerotier|wireguard-tools|3proxy|rtp2httpd|honk|easytier[^ ]*)'
+forbidden='(dnsmasq[^ ]*|odhcpd[^ ]*|ppp[^ ]*|firewall|firewall4|nftables[^ ]*|iptables[^ ]*|ebtables[^ ]*|luci|luci-light|luci-app-(firewall|naoki66-[^ ]*|pbr|upnp|ddns|easytier|zerotier|honk|wechatpush)|luci-proto-ppp|kmod-(ppp[^ ]*|mppe|nft-bridge|nf-conntrack-bridge|slhc|nft-fullcone|nft-nat|nf-nathelper[^ ]*|wireguard|tun)|naoki66-proxy-preserve|ruby[^ ]*|libruby|pbr|miniupnpd[^ ]*|ddns-scripts[^ ]*|smartdns[^ ]*|zerotier|wireguard-tools|3proxy|rtp2httpd|honk|easytier[^ ]*)'
 if grep -En "^CONFIG_PACKAGE_${forbidden}=(y|m)$" "$config"; then
 	echo 'AP config contains router services' >&2
 	exit 1
@@ -39,7 +39,7 @@ forbidden="($forbidden|luci-theme-(argon[^ ]*|naoki66))"
 if grep -En "^CONFIG_PACKAGE_luci-theme-(argon[^ ]*|naoki66)=(y|m)$" "$config"; then
 	echo 'AP config must use the default Bootstrap theme' >&2; exit 1
 fi
-required=(base-files busybox netifd procd uci ubox naoki66-ap-defaults bridger kmod-sched-bpf kmod-sched-flower kmod-sched-act-vlan kmod-mt7996e airoha-en7581-mt7996-npu-firmware luci-theme-bootstrap luci-app-mlo luci-app-naoki66-fancontrol luci-app-naoki66-ota naoki66-proxy-preserve apk-openssl coreutils-stat ac-agent odhcp6c fwtool)
+required=(base-files busybox netifd procd uci ubox naoki66-ap-defaults bridger kmod-sched-bpf kmod-sched-flower kmod-sched-act-vlan kmod-br-netfilter kmod-mt7996e airoha-en7581-mt7996-npu-firmware luci-theme-bootstrap luci-app-mlo luci-app-airoha-fancontrol luci-app-airoha-npu apk-openssl ac-agent odhcp6c fwtool)
 for package in "${required[@]}"; do
 	grep -Fqx "CONFIG_PACKAGE_$package=y" "$config" || {
 		echo "AP config missing $package" >&2; exit 1;

@@ -3,13 +3,38 @@
 . /lib/functions.sh
 . /lib/functions/system.sh
 
-[ "$(board_name)" = "gemtek,xr1710g" ] || exit 0
+board=$(board_name)
+case "$board" in
+gemtek,xr1710g|gemtek,xr1710g-ubi)
+	;;
+*)
+	exit 0
+	;;
+esac
+
+if [ "$board" = 'gemtek,xr1710g' ] &&
+   [ "$(cat /usr/share/naoki66-firmware/variant 2>/dev/null)" = 'ap' ] &&
+   [ "$(uci -q get network.lan.naoki66_ap)" = '1' ] &&
+   uci -q get wireless.radio0 >/dev/null 2>&1; then
+	exit 0
+fi
 
 config_load wireless
 
 changed=0
 found_6g=0
 failed=0
+
+disable_radio_iface() {
+	local cfg="$1"
+	local target_radio="$2"
+	local dev
+
+	config_get dev "$cfg" device
+	if [ "$dev" = "$target_radio" ]; then
+		uci set wireless."$cfg".disabled='1' || failed=1
+	fi
+}
 
 set_xr1710g_radio_defaults() {
 	local cfg="$1"
@@ -20,17 +45,33 @@ set_xr1710g_radio_defaults() {
 	case "$band" in
 	2g)
 		uci set wireless."$cfg".country='US' || failed=1
+		uci set wireless."$cfg".disabled='1' || failed=1
+		config_foreach disable_radio_iface wifi-iface "$cfg"
 		;;
 	5g)
 		uci set wireless."$cfg".country='US' || failed=1
-		uci set wireless."$cfg".channel='36' || failed=1
+		uci set wireless."$cfg".channel='149' || failed=1
 		uci set wireless."$cfg".htmode='EHT160' || failed=1
+		uci set wireless."$cfg".he_su_beamformer='1' || failed=1
+		uci set wireless."$cfg".eht_su_beamformer='1' || failed=1
+		uci set wireless."$cfg".he_mu_beamformer='0' || failed=1
+		uci set wireless."$cfg".eht_mu_beamformer='0' || failed=1
+		config_get tx_burst "$cfg" tx_burst
+		config_get tx_queue_data2_burst "$cfg" tx_queue_data2_burst
+		if [ -z "$tx_burst" ] && [ -z "$tx_queue_data2_burst" ]; then
+			uci set wireless."$cfg".tx_queue_data2_burst='4.0' || failed=1
+		fi
 		;;
 	6g)
 		found_6g=1
 		uci set wireless."$cfg".country='US' || failed=1
-		uci set wireless."$cfg".channel='37' || failed=1
+		uci set wireless."$cfg".channel='69' || failed=1
 		uci set wireless."$cfg".htmode='EHT320' || failed=1
+		uci set wireless."$cfg".he_6ghz_reg_pwr_type='1' || failed=1
+		uci set wireless."$cfg".he_su_beamformer='1' || failed=1
+		uci set wireless."$cfg".eht_su_beamformer='1' || failed=1
+		uci set wireless."$cfg".he_mu_beamformer='0' || failed=1
+		uci set wireless."$cfg".eht_mu_beamformer='0' || failed=1
 		config_get tx_burst "$cfg" tx_burst
 		config_get tx_queue_data2_burst "$cfg" tx_queue_data2_burst
 		if [ -z "$tx_burst" ] && [ -z "$tx_queue_data2_burst" ]; then
